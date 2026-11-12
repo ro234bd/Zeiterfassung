@@ -10,7 +10,7 @@
     <meta http-equiv="Expires" content="0">
     <script>
         // VERSION 4.34 - Funktionsupdate Chirurgie
-        const CURRENT_APP_VERSION = "4.37"; 
+        const CURRENT_APP_VERSION = "4.38"; 
         
         const savedAppVersion = localStorage.getItem("ze_system_version");
         if (savedAppVersion !== CURRENT_APP_VERSION) {
@@ -110,6 +110,7 @@
                     <option value="Schulung">Schulung</option>
                     <option value="Sonstiges">Sonstiges</option>
                     <option value="Betriebsurlaub">Betriebsurlaub</option>
+					<option value="Auszahlung">Überstunden-Auszahlung</option>
                 </select>
             </div>
             <div><label class="text-[9px] font-bold uppercase text-slate-400">Notiz</label><textarea id="editNote" rows="3" class="w-full p-2 border rounded text-xs" placeholder="Notiz hier eingeben..."></textarea></div>
@@ -261,6 +262,7 @@
                                 <option value="ZA">Zeitausgleich (ZA)</option>
                                 <option value="Krank">Krank</option>
                                 <option value="Sonstiges">Freitext / Zeit</option>
+								<option value="Auszahlung">Überstunden-Auszahlung</option>
                                 <option value="DELETE">🗑️ Eintrag löschen (Einzel)</option>
                                 <option value="DELETE_ALL" class="text-red-600 font-black">🗑️ Alle Termine löschen</option>
                             </select>
@@ -1274,8 +1276,16 @@ function calculateBalances(userName, targetYear, targetMonth, todayOnly = false)
         else if (log.type === 'Schulung') {
             if(log.in && log.out) { } else { ist = 0; }
         }
+        else if (log.type === 'Auszahlung') {
+            let payout = 0;
+            if (log.out) {
+                let parts = log.out.split(':').map(Number);
+                if (!isNaN(parts[0])) payout = parts[0] + (parts[1] || 0) / 60;
+            }
+            ist = target - payout;
+        }
 
-        if (log.in && log.out) {
+        if (log.in && log.out && log.type !== 'Auszahlung') {
             if (target === 0) { ist = 0; } 
             let calcIn = log.in;
             let rawDiff = (new Date(`${dStr}T${log.out}`) - new Date(`${dStr}T${calcIn}`)) / 3600000;
@@ -1297,7 +1307,7 @@ function calculateBalances(userName, targetYear, targetMonth, todayOnly = false)
             }
         }
         
-        if(isWE) ist = 0;
+        if(isWE && log.type !== 'Auszahlung') ist = 0;
 
         if (iter >= saldoIter) {
             totalSaldo += (ist - target);
@@ -1308,9 +1318,6 @@ function calculateBalances(userName, targetYear, targetMonth, todayOnly = false)
     return { totalSaldo: safeFloat(totalSaldo), restVacation: (safeFloat(admin.startVacation) + parseInt(admin.yearlyVacation)) - usedVacYear, monthVacation: usedVacMonth };
 }
 
-// ----------------------------------------------------
-// NEUES RENDERLOGS (Ohne "Auto")
-// ----------------------------------------------------
 function renderLogs() {
     const m = parseInt(document.getElementById('viewMonth').value), y = parseInt(document.getElementById('viewYear').value);
     const tbody = document.getElementById('logTableBody'); tbody.innerHTML = "";
@@ -1372,8 +1379,17 @@ function renderLogs() {
         else if (log.type === 'Schulung') {
             if(log.in && log.out) { } else { ist = 0; dispOut = "Schulung"; }
         }
+        else if (log.type === 'Auszahlung') {
+            let payout = 0;
+            if (log.out) {
+                let parts = log.out.split(':').map(Number);
+                if (!isNaN(parts[0])) payout = parts[0] + (parts[1] || 0) / 60;
+            }
+            ist = target - payout;
+            dispOut = "Auszahlung (-" + formatHM(payout) + " h)";
+        }
 
-        if (log.in && log.out) {
+        if (log.in && log.out && log.type !== 'Auszahlung') {
             let calcIn = log.in;
             const rawIst = (new Date(`${dStr}T${log.out}`) - new Date(`${dStr}T${calcIn}`)) / 3600000;
             let manualBreakHours = getManualBreakHours(log.break_in, log.break_out);
@@ -1390,7 +1406,7 @@ function renderLogs() {
                     let overlapEnd = Math.min(timeToMins(log.out), timeToMins(gap.end));
                     if (overlapEnd > overlapStart) {
                         autoBreakHours = (overlapEnd - overlapStart) / 60;
-                        pauseDisplay = `${gap.start} - ${gap.end}`; // HIER: "(Auto)" entfernt!
+                        pauseDisplay = `${gap.start} - ${gap.end}`;
                     }
                 }
 
@@ -1409,7 +1425,7 @@ function renderLogs() {
             }
         }
         
-        if(isWE) ist = 0;
+        if(isWE && log.type !== 'Auszahlung') ist = 0;
 
         mIst += ist; mSoll += target;
         if (i <= maxDaySoll) mSollBisHeute += target;
@@ -1422,11 +1438,14 @@ function renderLogs() {
             else if (log.type==='Feiertag') rowClass = 'row-custom-holiday';
             else if (log.type==='Schulung') rowClass = 'row-schulung';
             else if (log.type==='Sonstiges') rowClass = 'row-custom';
+            else if (log.type==='Auszahlung') rowClass = 'bg-pink-50 text-pink-800 border-l-4 border-pink-500 font-bold';
         }
 
-        if (d.getDay() === 6) rowClass = 'row-weekend';
-        if (d.getDay() === 0) rowClass = 'row-sunday';
-        if (isH) rowClass = 'row-holiday';
+        if (log.type !== 'Auszahlung') {
+            if (d.getDay() === 6) rowClass = 'row-weekend';
+            if (d.getDay() === 0) rowClass = 'row-sunday';
+            if (isH) rowClass = 'row-holiday';
+        }
         
         let note = log.note || "";
         if(isH) note = '(' + isH + ') ' + note;
@@ -1935,8 +1954,9 @@ async function addPlanningRange() {
     const start = document.getElementById('planStart').value, end = document.getElementById('planEnd').value, type = document.getElementById('planType').value;
     if(start) {
         let current = new Date(start), finish = end ? new Date(end) : new Date(start);
-        let customTitle = null, customValue = null, customRange = null, schulungRange = null;
+        let customTitle = null, customValue = null, customRange = null, schulungRange = null, payoutHours = null;
         let forAll = false;
+        
         if(type === 'Sonstiges') {
             customTitle = prompt("Titel für den Eintrag (z.B. Teamsitzung):"); if(!customTitle) return;
             customRange = prompt("Zeitraum (z.B. 12:00 - 14:00) - Optional:", "");
@@ -1947,8 +1967,14 @@ async function addPlanningRange() {
             schulungRange = prompt("Zeitraum (z.B. 09:00 - 12:00):"); if(!schulungRange) return;
             if(confirm("Soll diese Schulung für ALLE Mitarbeiter gelten?\nOK = Ja, für alle\nAbbrechen = Nein, nur für " + currentUser)) { forAll = true; }
         }
+        if(type === 'Auszahlung') {
+            payoutHours = prompt("Wie viele Überstunden sollen ausgezahlt werden?\n(Format HH:MM, z.B. 10:00 für 10 Stunden):", "00:00");
+            if(!payoutHours) return;
+        }
+        
         let targets = [currentUser];
         if(type === 'Betriebsurlaub' || type === 'DELETE_BU' || type === 'DELETE_ALL' || forAll) { targets = getVisibleUsers(); } 
+        
         while(current <= finish) { 
             const dIso = toLocalISO(current);
             targets.forEach(u => {
@@ -1960,15 +1986,18 @@ async function addPlanningRange() {
                     let entry = db.logs[u][dIso] || {}; entry.type = type;
                     if(type === 'Sonstiges') { entry.title = customTitle; if(customValue !== "") entry.value = customValue; if(customRange !== "") entry.range = customRange; }
                     if(type === 'Schulung') { entry.range = schulungRange; }
+                    if(type === 'Auszahlung') { entry.out = payoutHours; }
                     db.logs[u][dIso] = entry; 
                 }
             });
             current.setDate(current.getDate() + 1); 
         }
         await save(); renderAll();
+        
         if(type === 'Betriebsurlaub') alert("Betriebsurlaub für alle Mitarbeiter eingetragen!");
         if(type === 'DELETE_ALL') alert("Alle Termine im Zeitraum gelöscht.");
         if(forAll) alert("Eintrag '" + (customTitle || "Schulung") + "' wurde für ALLE Mitarbeiter erstellt.");
+        if(type === 'Auszahlung') alert("Auszahlung über " + payoutHours + " h erfolgreich eingetragen!");
     }
 }
 
@@ -2413,6 +2442,14 @@ function exportExcel() {
             ist = log.value !== undefined ? safeFloat(log.value) : target;
         } else if (log.type === 'Schulung') {
             if(!log.in || !log.out) ist = 0;
+        } else if (log.type === 'Auszahlung') {
+            let payout = 0;
+            if (log.out) {
+                let parts = log.out.split(':').map(Number);
+                if (!isNaN(parts[0])) payout = parts[0] + (parts[1] || 0) / 60;
+            }
+            ist = target - payout;
+            dispOut = "Auszahlung (-" + formatHM(payout) + " h)";
         }
 
         if (target === 0 && (log.type === 'Urlaub' || log.type === 'Betriebsurlaub' || log.type === 'ZA') && !log.in) {
@@ -2425,7 +2462,7 @@ function exportExcel() {
             dispOut = log.title;
         }
 
-        if(log.in && log.out) { 
+        if(log.in && log.out && log.type !== 'Auszahlung') { 
             let calcIn = log.in;
             let rawIst = ((new Date(ds+"T"+log.out)-new Date(ds+"T"+calcIn))/3600000); 
             let manualBreakHours = getManualBreakHours(log.break_in, log.break_out);
@@ -2442,7 +2479,7 @@ function exportExcel() {
                     let overlapEnd = Math.min(timeToMins(log.out), timeToMins(gap.end));
                     if (overlapEnd > overlapStart) {
                         autoBreakHours = (overlapEnd - overlapStart) / 60;
-                        pStr = `${gap.start} - ${gap.end}`; // HIER: "(Auto)" entfernt!
+                        pStr = `${gap.start} - ${gap.end}`; 
                     }
                 }
 
@@ -2461,19 +2498,12 @@ function exportExcel() {
             }
         }
 
-        if(isWE) ist = 0;
+        if(isWE && log.type !== 'Auszahlung') ist = 0;
 
         rows.push([i+"."+(m+1)+".", log.in||"", dispOut, pStr, safeFloat(ist).toFixed(2), safeFloat(target).toFixed(2), (safeFloat(ist)-safeFloat(target)).toFixed(2), log.note || ""]);
     }
     const ws = XLSX.utils.aoa_to_sheet(rows); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Journal"); XLSX.writeFile(wb, `ZE_${currentUser}.xlsx`);
 }
-
-document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-        syncFromCloud();
-    }
-});
-
 init();
 </script>
 </body>
