@@ -9,8 +9,7 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <script>
-        // HIER IMMER DIE AKTUELLE VERSION EINTRAGEN!
-        const CURRENT_APP_VERSION = "4.37"; 
+        const CURRENT_APP_VERSION = "4.38"; 
         
         const savedAppVersion = localStorage.getItem("ze_system_version");
         if (savedAppVersion !== CURRENT_APP_VERSION) {
@@ -28,7 +27,6 @@
     <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/2972/2972531.png">
     
     <script>
-      // Service Worker RADIKAL DEAKTIVIEREN, um falsches Offline-Caching zu stoppen
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.getRegistrations().then(function(registrations) {
           for(let registration of registrations) { 
@@ -53,6 +51,7 @@
         .tab-active { border-bottom: 4px solid var(--main-color) !important; color: var(--main-color) !important; font-weight: 800; }
         
         .row-holiday { background-color: #fef2f2 !important; color: #991b1b !important; }
+        .row-custom-holiday { background-color: #fff1f2 !important; color: #be123c !important; }
         .row-vacation { background-color: #ecfdf5 !important; color: #064e3b !important; }
         .row-schulung { background-color: #f3e8ff !important; color: #6b21a8 !important; } 
         .row-custom { background-color: #fffbeb !important; color: #92400e !important; } 
@@ -72,7 +71,6 @@
         .year-grid .cal-day { min-height: 60px !important; }
         .year-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
         #mainTable { table-layout: fixed; width: 100%; min-width: 600px; }
-        * { font-style: normal; } 
 
         .sig-box { margin-top: 20px; padding: 20px; border: 2px dashed #cbd5e1; border-radius: 12px; text-align: center; background: #f8fafc; }
         .sig-badge { display: inline-block; padding: 4px 12px; border-radius: 99px; font-weight: bold; font-size: 0.75rem; text-transform: uppercase; }
@@ -110,6 +108,7 @@
                     <option value="Schulung">Schulung</option>
                     <option value="Sonstiges">Sonstiges</option>
                     <option value="Betriebsurlaub">Betriebsurlaub</option>
+                    <option value="Auszahlung">Überstunden-Auszahlung</option>
                 </select>
             </div>
             <div><label class="text-[9px] font-bold uppercase text-slate-400">Notiz</label><textarea id="editNote" rows="3" class="w-full p-2 border rounded text-xs" placeholder="Notiz hier eingeben..."></textarea></div>
@@ -131,7 +130,7 @@
         <h2 class="text-2xl font-black italic uppercase mb-2 text-slate-800 text-center" id="loginTitleMain">Login</h2>
         <div class="text-center mb-4">
             <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest" id="loginTitleSub">Zeiterfassung</p>
-            <span id="verLogin" class="text-[9px] font-bold text-blue-50 bg-blue-50 px-2 py-0.5 rounded-full"></span>
+            <span id="verLogin" class="text-[9px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full"></span>
         </div>
         
         <div id="loginSyncStatus" class="text-[10px] font-bold text-slate-400 uppercase text-center mb-6">● Bereit zum Start</div>
@@ -162,7 +161,7 @@
              <img id="headerLogoImg" src="" class="h-12 hidden object-contain">
              <div class="text-center md:text-left">
                 <div class="flex items-baseline gap-2 justify-center md:justify-start">
-                    <h1 id="headerTitleMain" class="text-xl font-black italic uppercase tracking-tight leading-tight">Zeiterfassung</h1>
+                    <h1 id="headerTitleMain" class="text-xl font-black italic uppercase tracking-tight leading-tight">TO Dr. Stütz & Dr. Haselgruber</h1>
                     <span id="verHeader" class="text-[9px] font-bold text-blue-600 bg-blue-50 px-1.5 rounded"></span>
                 </div>
                 <div id="syncStatus" class="text-[10px] font-bold text-slate-400 uppercase mt-1">● Sync wird initialisiert...</div>
@@ -260,6 +259,7 @@
                                 <option value="ZA">Zeitausgleich (ZA)</option>
                                 <option value="Krank">Krank</option>
                                 <option value="Sonstiges">Freitext / Zeit</option>
+                                <option value="Auszahlung">Überstunden-Auszahlung</option>
                                 <option value="DELETE">🗑️ Eintrag löschen (Einzel)</option>
                                 <option value="DELETE_ALL" class="text-red-600 font-black">🗑️ Alle Termine löschen</option>
                             </select>
@@ -736,7 +736,7 @@ function applyTheme() {
         root.style.setProperty('--main-color', col);
         root.style.setProperty('--main-color-dim', col + '15'); 
         
-        const title = db.settings.companyName || "Teamordination Dr. Stütz & Dr. Haselgruber";
+        const title = db.settings.companyName || "TO Dr. Stütz & Dr. Haselgruber";
         document.getElementById('headerTitleMain').innerText = title;
         document.getElementById('loginTitleSub').innerText = title;
 
@@ -1110,60 +1110,6 @@ async function syncFromCloud() {
     }
 }
 
-async function save() {
-    db.lastUpdated = Date.now();
-    localStorage.setItem(DB_KEY, JSON.stringify(db));
-    
-    const statusDiv = document.getElementById('syncStatus');
-    
-    // VISUELLE SPERRE: Verhindert, dass man zu früh aktualisiert
-    document.body.style.pointerEvents = 'none';
-    document.body.style.opacity = '0.7';
-    if(statusDiv) { 
-        statusDiv.innerText = "⏳ Speichere in Cloud..."; 
-        statusDiv.className = "text-[10px] font-bold text-blue-600 uppercase"; 
-    }
-
-    try {
-        await fetch(CLOUD_URL, { 
-            method: 'POST',
-            mode: 'no-cors', 
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ 
-                action: "save", 
-                sender: (loggedInUser === "Admin") ? "Admin" : currentUser, 
-                db: db 
-            }) 
-        });
-        
-        // GEZWUNGENE WARTEZEIT (1.5 Sekunden) - Google braucht Zeit zum Schreiben der Zellen!
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        
-        document.body.style.pointerEvents = 'auto';
-        document.body.style.opacity = '1';
-        
-        if(statusDiv) { 
-            statusDiv.innerText = "● Cloud synchronisiert"; 
-            statusDiv.className = "text-[10px] font-bold text-emerald-600 uppercase"; 
-        }
-        
-        const loginSync = document.getElementById('loginSyncStatus');
-        if(loginSync) { 
-            loginSync.innerText = "● Online (Verbunden)"; 
-            loginSync.className = "text-[10px] font-bold text-emerald-600 uppercase text-center mb-6"; 
-        }
-        return true;
-    } catch(e) { 
-        document.body.style.pointerEvents = 'auto';
-        document.body.style.opacity = '1';
-        if(statusDiv) { 
-            statusDiv.innerText = "● Nur lokal gespeichert (Cloud offline)"; 
-            statusDiv.className = "text-[10px] font-bold text-amber-600 uppercase"; 
-        }
-        return false;
-    }
-}
-
 async function fetchHolidays() {
     const years = [getNow().getFullYear()-1, getNow().getFullYear(), getNow().getFullYear()+1];
     for(let y of years) {
@@ -1254,8 +1200,16 @@ function calculateBalances(userName, targetYear, targetMonth, todayOnly = false)
         else if (log.type === 'Schulung') {
             if(log.in && log.out) { } else { ist = 0; }
         }
+        else if (log.type === 'Auszahlung') {
+            let payout = 0;
+            if (log.out) {
+                let parts = log.out.split(':').map(Number);
+                if (!isNaN(parts[0])) payout = parts[0] + (parts[1] || 0) / 60;
+            }
+            ist = target - payout;
+        }
 
-        if (log.in && log.out) {
+        if (log.in && log.out && log.type !== 'Auszahlung') {
             if (target === 0) { ist = 0; } 
             let calcIn = log.in;
             let rawDiff = (new Date(`${dStr}T${log.out}`) - new Date(`${dStr}T${calcIn}`)) / 3600000;
@@ -1277,7 +1231,7 @@ function calculateBalances(userName, targetYear, targetMonth, todayOnly = false)
             }
         }
         
-        if(isWE) ist = 0;
+        if(isWE && log.type !== 'Auszahlung') ist = 0;
 
         if (iter >= saldoIter) {
             totalSaldo += (ist - target);
@@ -1349,8 +1303,17 @@ function renderLogs() {
         else if (log.type === 'Schulung') {
             if(log.in && log.out) { } else { ist = 0; dispOut = "Schulung"; }
         }
+        else if (log.type === 'Auszahlung') {
+            let payout = 0;
+            if (log.out) {
+                let parts = log.out.split(':').map(Number);
+                if (!isNaN(parts[0])) payout = parts[0] + (parts[1] || 0) / 60;
+            }
+            ist = target - payout;
+            dispOut = "Auszahlung (-" + formatHM(payout) + " h)";
+        }
 
-        if (log.in && log.out) {
+        if (log.in && log.out && log.type !== 'Auszahlung') {
             let calcIn = log.in;
             const rawIst = (new Date(`${dStr}T${log.out}`) - new Date(`${dStr}T${calcIn}`)) / 3600000;
             let manualBreakHours = getManualBreakHours(log.break_in, log.break_out);
@@ -1367,7 +1330,7 @@ function renderLogs() {
                     let overlapEnd = Math.min(timeToMins(log.out), timeToMins(gap.end));
                     if (overlapEnd > overlapStart) {
                         autoBreakHours = (overlapEnd - overlapStart) / 60;
-                        pauseDisplay = `${gap.start} - ${gap.end} (Auto)`;
+                        pauseDisplay = `${gap.start} - ${gap.end}`;
                     }
                 }
 
@@ -1381,12 +1344,12 @@ function renderLogs() {
                         ist = safeFloat(rawIst); 
                     } else { 
                         ist = safeFloat(rawIst); 
-                    }
+                    } 
                 }
             }
         }
         
-        if(isWE) ist = 0;
+        if(isWE && log.type !== 'Auszahlung') ist = 0;
 
         mIst += ist; mSoll += target;
         if (i <= maxDaySoll) mSollBisHeute += target;
@@ -1399,18 +1362,21 @@ function renderLogs() {
             else if (log.type==='Feiertag') rowClass = 'row-custom-holiday';
             else if (log.type==='Schulung') rowClass = 'row-schulung';
             else if (log.type==='Sonstiges') rowClass = 'row-custom';
+            else if (log.type==='Auszahlung') rowClass = 'bg-pink-50 text-pink-800 border-l-4 border-pink-500 font-bold';
         }
 
-        if (d.getDay() === 6) rowClass = 'row-weekend';
-        if (d.getDay() === 0) rowClass = 'row-sunday';
-        if (isH) rowClass = 'row-holiday';
+        if (log.type !== 'Auszahlung') {
+            if (d.getDay() === 6) rowClass = 'row-weekend';
+            if (d.getDay() === 0) rowClass = 'row-sunday';
+            if (isH) rowClass = 'row-holiday';
+        }
         
         let note = log.note || "";
         if(isH) note = '(' + isH + ') ' + note;
         if(log.type === 'Schulung' && log.range) note = "Schulung: " + log.range + " " + note;
         if(log.type === 'Sonstiges' && log.range) note = log.range + " " + note;
         
-const dateHtml = `<div class="flex items-center"><span class="w-8 text-right font-bold inline-block">${String(i).padStart(2, '0')}.${String(m+1).padStart(2, '0')}.</span><span class="w-10"></span><span class="text-[9px] opacity-60 uppercase tracking-wider">${WEEKDAYS_SHORT[d.getDay()]}</span></div>`;        
+        const dateHtml = `<div class="flex items-center"><span class="w-8 text-right font-bold inline-block">${String(i).padStart(2, '0')}.${String(m+1).padStart(2, '0')}.</span><span class="w-10"></span><span class="text-[9px] opacity-60 uppercase tracking-wider">${WEEKDAYS_SHORT[d.getDay()]}</span></div>`;        
         let diffColor = "text-slate-400";
         const diffVal = ist - target;
         if(diffVal < 0) diffColor = "text-red-500 font-bold";
@@ -1514,7 +1480,7 @@ async function save() {
                 
                 // FATALER VERGLEICH: Ist die Cloud neuer als unser Tab?
                 if (checkDb.lastUpdated && db.lastUpdated && checkDb.lastUpdated > db.lastUpdated) {
-                    alert("⚠️ STOPP!\n\nJemand anderes hat in der Zwischenzeit Daten gespeichert! (Die Cloud ist neuer als dein aktueller Bildschirm).\n\nUm zu verhindern, dass du Daten löschst, wurde das Speichern BLOCKIERT.\n\nBitte drücke jetzt F5 (am PC) oder aktualisiere die Seite (nach unten wischen am Mobiltelefon)!");
+                    alert("⚠️ STOPP!\n\nJemand anderes hat in der Zwischenzeit Daten gespeichert! (Die Cloud ist neuer als dein aktueller Bildschirm).\n\nUm zu verhindern, dass du Daten löschst, wurde das Speichern BLOCKIERT.\n\nBitte aktualisiere jetzt die Seite (Am PC mit der Taste F5 und am Mobiltelefon nach unten wischen)!");
                     document.body.style.pointerEvents = 'auto';
                     document.body.style.opacity = '1';
                     return false; // Bricht das Speichern sofort ab!
@@ -1995,8 +1961,9 @@ async function addPlanningRange() {
     const start = document.getElementById('planStart').value, end = document.getElementById('planEnd').value, type = document.getElementById('planType').value;
     if(start) {
         let current = new Date(start), finish = end ? new Date(end) : new Date(start);
-        let customTitle = null, customValue = null, customRange = null, schulungRange = null;
+        let customTitle = null, customValue = null, customRange = null, schulungRange = null, payoutHours = null;
         let forAll = false;
+        
         if(type === 'Sonstiges') {
             customTitle = prompt("Titel für den Eintrag (z.B. Teamsitzung):"); if(!customTitle) return;
             customRange = prompt("Zeitraum (z.B. 12:00 - 14:00) - Optional:", "");
@@ -2007,8 +1974,14 @@ async function addPlanningRange() {
             schulungRange = prompt("Zeitraum (z.B. 09:00 - 12:00):"); if(!schulungRange) return;
             if(confirm("Soll diese Schulung für ALLE Mitarbeiter gelten?\nOK = Ja, für alle\nAbbrechen = Nein, nur für " + currentUser)) { forAll = true; }
         }
+        if(type === 'Auszahlung') {
+            payoutHours = prompt("Wie viele Überstunden sollen ausgezahlt werden?\n(Format HH:MM, z.B. 10:00 für 10 Stunden):", "00:00");
+            if(!payoutHours) return;
+        }
+        
         let targets = [currentUser];
         if(type === 'Betriebsurlaub' || type === 'DELETE_BU' || type === 'DELETE_ALL' || forAll) { targets = getVisibleUsers(); } 
+        
         while(current <= finish) { 
             const dIso = toLocalISO(current);
             targets.forEach(u => {
@@ -2020,15 +1993,18 @@ async function addPlanningRange() {
                     let entry = db.logs[u][dIso] || {}; entry.type = type;
                     if(type === 'Sonstiges') { entry.title = customTitle; if(customValue !== "") entry.value = customValue; if(customRange !== "") entry.range = customRange; }
                     if(type === 'Schulung') { entry.range = schulungRange; }
+                    if(type === 'Auszahlung') { entry.out = payoutHours; }
                     db.logs[u][dIso] = entry; 
                 }
             });
             current.setDate(current.getDate() + 1); 
         }
         await save(); renderAll();
+        
         if(type === 'Betriebsurlaub') alert("Betriebsurlaub für alle Mitarbeiter eingetragen!");
         if(type === 'DELETE_ALL') alert("Alle Termine im Zeitraum gelöscht.");
         if(forAll) alert("Eintrag '" + (customTitle || "Schulung") + "' wurde für ALLE Mitarbeiter erstellt.");
+        if(type === 'Auszahlung') alert("Auszahlung über " + payoutHours + " h erfolgreich eingetragen!");
     }
 }
 
@@ -2283,7 +2259,7 @@ async function adminDeleteUser(name) {
 }
 
 async function testFillMonth() {
-    if(!loggedInUser === 'Admin') return;
+    if(loggedInUser !== 'Admin') return;
     if(!confirm(`ACHTUNG: Füllt den aktuellen Monat (${MONTH_NAMES[parseInt(document.getElementById('viewMonth').value)]}) für ${currentUser} mit Standard-Arbeitszeiten! Vorhandene Einträge werden überschrieben.`)) return;
     const y = parseInt(document.getElementById('viewYear').value); const m = parseInt(document.getElementById('viewMonth').value);
     const daysInMonth = new Date(y, m + 1, 0).getDate(); const user = currentUser;
@@ -2470,6 +2446,14 @@ function exportExcel() {
             ist = log.value !== undefined ? safeFloat(log.value) : target;
         } else if (log.type === 'Schulung') {
             if(!log.in || !log.out) ist = 0;
+        } else if (log.type === 'Auszahlung') {
+            let payout = 0;
+            if (log.out) {
+                let parts = log.out.split(':').map(Number);
+                if (!isNaN(parts[0])) payout = parts[0] + (parts[1] || 0) / 60;
+            }
+            ist = target - payout;
+            dispOut = "Auszahlung (-" + formatHM(payout) + " h)";
         }
 
         if (target === 0 && (log.type === 'Urlaub' || log.type === 'Betriebsurlaub' || log.type === 'ZA') && !log.in) {
@@ -2482,7 +2466,7 @@ function exportExcel() {
             dispOut = log.title;
         }
 
-        if(log.in && log.out) { 
+        if(log.in && log.out && log.type !== 'Auszahlung') { 
             let calcIn = log.in;
             let rawIst = ((new Date(ds+"T"+log.out)-new Date(ds+"T"+calcIn))/3600000); 
             let manualBreakHours = getManualBreakHours(log.break_in, log.break_out);
@@ -2499,7 +2483,7 @@ function exportExcel() {
                     let overlapEnd = Math.min(timeToMins(log.out), timeToMins(gap.end));
                     if (overlapEnd > overlapStart) {
                         autoBreakHours = (overlapEnd - overlapStart) / 60;
-                        pStr = `${gap.start} - ${gap.end} (Auto)`;
+                        pStr = `${gap.start} - ${gap.end}`; 
                     }
                 }
 
@@ -2518,7 +2502,7 @@ function exportExcel() {
             }
         }
 
-        if(isWE) ist = 0;
+        if(isWE && log.type !== 'Auszahlung') ist = 0;
 
         rows.push([i+"."+(m+1)+".", log.in||"", dispOut, pStr, safeFloat(ist).toFixed(2), safeFloat(target).toFixed(2), (safeFloat(ist)-safeFloat(target)).toFixed(2), log.note || ""]);
     }
